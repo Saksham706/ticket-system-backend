@@ -16,7 +16,12 @@ const OTP_PURPOSE = {
 const ALLOWED_ROLES = ["customer", "agent", "admin"];
 
 async function sendOtpEmail(email, otp, purpose) {
-  const transporter = getMailTransporter();
+  const appsScriptUrl = process.env.APPS_SCRIPT_URL;
+  const apiKey = process.env.EMAIL_API_KEY;
+
+  if (!appsScriptUrl || !apiKey) {
+    throw new Error("Google Apps Script email configuration is incomplete");
+  }
 
   const subjects = {
     EMAIL_VERIFICATION: "Verify your email",
@@ -24,20 +29,65 @@ async function sendOtpEmail(email, otp, purpose) {
     PASSWORD_RESET: "Reset your password",
   };
 
-  return transporter.sendMail({
-    from: process.env.SMTP_FROM,
-    to: email,
-    subject: subjects[purpose] || "Your verification code",
-    text: `Your verification code is ${otp}. It expires in 10 minutes.`,
-    html: `
-      <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto">
-        <h2>Ticketing System</h2>
-        <p>Your verification code is:</p>
-        <h1 style="letter-spacing:6px">${otp}</h1>
-        <p>This code expires in 10 minutes.</p>
-        <p>If you did not request this code, you can ignore this email.</p>
-      </div>
-    `,
+  const subject = subjects[purpose] || "Your verification code";
+
+  const text =
+    `Your verification code is ${otp}. ` + "It expires in 10 minutes.";
+
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:520px;margin:auto">
+      <h2>Ticketing System</h2>
+      <p>Your verification code is:</p>
+      <h1 style="letter-spacing:6px">${otp}</h1>
+      <p>This code expires in 10 minutes.</p>
+      <p>If you did not request this code, you can ignore this email.</p>
+    </div>
+  `;
+
+  let response;
+
+  try {
+    response = await fetch(appsScriptUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "text/plain;charset=utf-8",
+      },
+      body: JSON.stringify({
+        apiKey,
+        to: email,
+        subject,
+        text,
+        html,
+      }),
+      signal: AbortSignal.timeout(25000),
+    });
+  } catch (error) {
+    console.error("Apps Script request failed:", {
+      message: error.message,
+      purpose,
+    });
+
+    throw new Error("Unable to contact the email service");
+  }
+
+  if (!response.ok) {
+    throw new Error(`Email service returned HTTP ${response.status}`);
+  }
+
+  const result = await response.json();
+
+  if (!result.success) {
+    console.error("Apps Script email failure:", {
+      message: result.message,
+      purpose,
+    });
+
+    throw new Error("Email delivery failed");
+  }
+
+  console.log("OTP email sent successfully:", {
+    purpose,
+    destination: email,
   });
 }
 
