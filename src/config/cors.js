@@ -1,19 +1,17 @@
 const cors = require("cors");
-
 const env = require("./env");
 
 const allowedOrigins = [
   env.CLIENT_URL,
+  "https://ticking-system-frontend.vercel.app",
   "https://ticking-system-frontend-d82402zcj-saksham706s-projects.vercel.app",
   "https://ticking-system-frontend-gzzde4gq3-saksham706s-projects.vercel.app",
-  "https://ticking-system-frontend-45a2gsmbt-saksham706s-projects.vercel.app",
 ]
   .filter(Boolean)
   .map((origin) => origin.trim().replace(/\/+$/, ""));
 
 const corsOptions = {
-  origin(origin, callback) {
-    // Allow requests without an Origin header, such as Postman.
+  origin: (origin, callback) => {
     if (!origin) {
       return callback(null, true);
     }
@@ -31,11 +29,22 @@ const corsOptions = {
 
   credentials: true,
 
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  methods: [
+    "GET",
+    "POST",
+    "PUT",
+    "PATCH",
+    "DELETE",
+    "OPTIONS",
+  ],
 
-  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "X-Requested-With",
+  ],
 
   optionsSuccessStatus: 204,
 };
 
-module.exports = cors(corsOptions);
+module.exports = corsOptions;

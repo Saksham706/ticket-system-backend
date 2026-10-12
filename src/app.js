@@ -1,4 +1,3 @@
-
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -75,13 +74,8 @@ app.use((req, res, next) => {
 });
 
 app.get("/", (req, res) => {
-  console.log("ROOT ROUTE REACHED");
   res.status(200).send("Welcome to the Ticketing System API");
 });
-// API routes
-app.get('/',(req,res) =>{
-  res.send('Welcome to the Ticketing System API');
-})
 app.use(`${API_PREFIX}/auth`, authRoutes);
 app.use(`${API_PREFIX}/users`, userRoutes);
 app.use(`${API_PREFIX}/tickets`, ticketRoutes);
@@ -104,9 +98,7 @@ try {
     );
   }
 } catch (error) {
-  logger.warn(
-    `Swagger documentation was not mounted: ${error.message}`,
-  );
+  logger.warn(`Swagger documentation was not mounted: ${error.message}`);
 }
 
 // Handle unknown routes and errors.
