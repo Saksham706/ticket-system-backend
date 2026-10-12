@@ -5,11 +5,16 @@ const logger = require("../utils/logger");
 
 const redisUrl = process.env.REDIS_URL;
 
+if (process.env.NODE_ENV === "production" && !redisUrl) {
+  throw new Error("REDIS_URL is required in production");
+}
+
 const redisConnection = redisUrl
   ? new IORedis(redisUrl, {
       maxRetriesPerRequest: null,
       enableReadyCheck: true,
       lazyConnect: true,
+      connectTimeout: 10000,
     })
   : new IORedis({
       host: env.REDIS_HOST || "127.0.0.1",
@@ -18,6 +23,7 @@ const redisConnection = redisUrl
       maxRetriesPerRequest: null,
       enableReadyCheck: true,
       lazyConnect: true,
+      connectTimeout: 10000,
     });
 
 redisConnection.on("connect", () => {
@@ -31,6 +37,7 @@ redisConnection.on("ready", () => {
 redisConnection.on("error", (error) => {
   logger.error("Redis connection error", {
     message: error.message,
+    code: error.code,
   });
 });
 
