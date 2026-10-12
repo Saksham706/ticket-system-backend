@@ -24,7 +24,7 @@ async function sendOtpEmail(email, otp, purpose) {
     PASSWORD_RESET: "Reset your password",
   };
 
-  await transporter.sendMail({
+  return transporter.sendMail({
     from: process.env.SMTP_FROM,
     to: email,
     subject: subjects[purpose] || "Your verification code",
@@ -48,7 +48,21 @@ async function issueOtp(user, purpose, destination) {
     destination,
   });
 
-  await sendOtpEmail(destination, otp, purpose);
+  try {
+    await sendOtpEmail(destination, otp, purpose);
+  } catch (error) {
+    console.error("OTP email delivery failed:", {
+      purpose,
+      message: error.message,
+      code: error.code,
+      responseCode: error.responseCode,
+    });
+
+    throw new ApiError(
+      503,
+      "Unable to send the verification email right now. Please try again later.",
+    );
+  }
 
   return {
     message: "Verification code sent successfully",
@@ -57,45 +71,112 @@ async function issueOtp(user, purpose, destination) {
 
 // REGISTER
 async function register(data) {
-  const email = data.email.toLowerCase().trim();
+  const fullName = data.fullName?.trim();
+  const email = data.email?.trim().toLowerCase();
+  const phone = data.phone?.trim();
+  const password = data.password;
 
-  const existingUser = await User.findOne({
-    $or: [{ email }, { phone: data.phone }],
-  });
-
-  if (existingUser) {
+  if (!fullName || !email || !phone || !password) {
     throw new ApiError(
-      409,
-      "An account with this email or phone already exists",
+      400,
+      "Full name, email, phone number, and password are required.",
     );
   }
 
-  // Use the submitted role, or default to customer.
+  if (fullName.length < 2) {
+    throw new ApiError(400, "Full name must contain at least 2 characters.");
+  }
+
+  if (password.length < 8) {
+    throw new ApiError(400, "Password must contain at least 8 characters.");
+  }
+
   const role = data.role?.trim().toLowerCase() || "customer";
 
   if (!ALLOWED_ROLES.includes(role)) {
-    throw new ApiError(400, "Role must be customer, agent, or admin");
+    throw new ApiError(400, "Role must be customer, agent, or admin.");
   }
 
-  // Customers must verify their email.
-  // Admins and agents skip email verification during registration.
-  const requiresEmailVerification = role === "customer";
-
-  const passwordHash = await bcrypt.hash(data.password, 12);
-
-  const user = await User.create({
-    fullName: data.fullName.trim(),
-    email,
-    phone: data.phone,
-    password: passwordHash,
-    role,
-    isEmailVerified: !requiresEmailVerification,
-    isPhoneVerified: false,
-    isActive: true,
+  const existingUser = await User.findOne({
+    $or: [{ email }, { phone }],
   });
 
+  if (existingUser) {
+    if (existingUser.email === email) {
+      throw new ApiError(
+        409,
+        "An account with this email already exists. Please log in or use another email.",
+      );
+    }
+
+    throw new ApiError(
+      409,
+      "An account with this phone number already exists. Please use another phone number.",
+    );
+  }
+
+  const requiresEmailVerification = role === "customer";
+  const passwordHash = await bcrypt.hash(password, 12);
+
+  let user;
+
+  try {
+    user = await User.create({
+      fullName,
+      email,
+      phone,
+      password: passwordHash,
+      role,
+      isEmailVerified: !requiresEmailVerification,
+      isPhoneVerified: false,
+      isActive: true,
+    });
+  } catch (error) {
+    // A database unique-index collision can occur if two registrations
+    // using the same email or phone arrive simultaneously.
+    if (error.code === 11000) {
+      const duplicateField = Object.keys(error.keyPattern || {})[0];
+
+      if (duplicateField === "email") {
+        throw new ApiError(
+          409,
+          "An account with this email already exists. Please log in or use another email.",
+        );
+      }
+
+      if (duplicateField === "phone") {
+        throw new ApiError(
+          409,
+          "An account with this phone number already exists. Please use another phone number.",
+        );
+      }
+
+      throw new ApiError(409, "An account with these details already exists.");
+    }
+
+    throw error;
+  }
+
   if (requiresEmailVerification) {
-    await issueOtp(user, OTP_PURPOSE.EMAIL_VERIFICATION, user.email);
+    try {
+      await issueOtp(user, OTP_PURPOSE.EMAIL_VERIFICATION, user.email);
+    } catch (error) {
+      // Remove the newly created account only if it remains unverified.
+      // Do not remove an account that has already been verified.
+      try {
+        await User.deleteOne({
+          _id: user._id,
+          isEmailVerified: false,
+        });
+      } catch (cleanupError) {
+        console.error("Failed to clean up unverified account:", {
+          userId: String(user._id),
+          message: cleanupError.message,
+        });
+      }
+
+      throw error;
+    }
   }
 
   return {
@@ -111,14 +192,18 @@ async function register(data) {
 
 // VERIFY EMAIL / OTHER OTP PURPOSES
 async function verifyOtp({ email, otp, purpose }) {
-  const normalizedEmail = email.toLowerCase().trim();
+  const normalizedEmail = email?.trim().toLowerCase();
+
+  if (!normalizedEmail || !otp) {
+    throw new ApiError(400, "Email and verification code are required.");
+  }
 
   const user = await User.findOne({
     email: normalizedEmail,
   });
 
   if (!user) {
-    throw new ApiError(400, "Invalid verification request");
+    throw new ApiError(400, "Invalid verification request.");
   }
 
   const selectedPurpose = purpose || OTP_PURPOSE.EMAIL_VERIFICATION;
@@ -151,32 +236,36 @@ async function verifyOtp({ email, otp, purpose }) {
 
 // LOGIN WITH EMAIL AND PASSWORD
 async function loginWithPassword(data, request) {
-  const email = data.email.toLowerCase().trim();
+  const email = data.email?.trim().toLowerCase();
+
+  if (!email || !data.password) {
+    throw new ApiError(400, "Email and password are required.");
+  }
 
   const user = await User.findOne({ email }).select("+password");
 
   if (!user || !user.password) {
-    throw new ApiError(401, "Invalid email or password");
+    throw new ApiError(401, "Invalid email or password.");
   }
 
   const passwordMatches = await bcrypt.compare(data.password, user.password);
 
   if (!passwordMatches) {
-    throw new ApiError(401, "Invalid email or password");
+    throw new ApiError(401, "Invalid email or password.");
   }
 
   if (!user.isActive) {
-    throw new ApiError(403, "Your account has been disabled");
+    throw new ApiError(403, "Your account has been disabled.");
   }
 
   if (!user.isEmailVerified) {
-    throw new ApiError(403, "Please verify your email before logging in");
+    throw new ApiError(403, "Please verify your email before logging in.");
   }
 
   const tokens = await tokenService.issueTokens(user, request);
 
   if (!tokens?.accessToken || !tokens?.refreshToken) {
-    throw new ApiError(500, "Failed to generate authentication tokens");
+    throw new ApiError(500, "Failed to generate authentication tokens.");
   }
 
   return {
@@ -189,12 +278,11 @@ async function loginWithPassword(data, request) {
 // REQUEST LOGIN OTP
 async function requestLoginOtp(data) {
   const query = data.email
-    ? { email: data.email.toLowerCase().trim() }
+    ? { email: data.email.trim().toLowerCase() }
     : { phone: data.phone };
 
   const user = await User.findOne(query);
 
-  // Avoid revealing whether an account exists.
   if (!user || !user.isActive || !user.isEmailVerified) {
     return {
       message: "If the account exists, a login code will be sent",
@@ -218,17 +306,17 @@ async function requestLoginOtp(data) {
 // VERIFY LOGIN OTP
 async function verifyLoginOtp(data, request) {
   const query = data.email
-    ? { email: data.email.toLowerCase().trim() }
+    ? { email: data.email.trim().toLowerCase() }
     : { phone: data.phone };
 
   const user = await User.findOne(query);
 
   if (!user || !user.isActive) {
-    throw new ApiError(401, "Invalid or expired login code");
+    throw new ApiError(401, "Invalid or expired login code.");
   }
 
   if (!data.email) {
-    throw new ApiError(501, "Phone OTP verification is not enabled yet");
+    throw new ApiError(501, "Phone OTP verification is not enabled yet.");
   }
 
   await otpService.verify({
@@ -239,7 +327,7 @@ async function verifyLoginOtp(data, request) {
   });
 
   if (!user.isEmailVerified) {
-    throw new ApiError(403, "Please verify your email first");
+    throw new ApiError(403, "Please verify your email first.");
   }
 
   const tokens = await tokenService.issueTokens(user, request);
@@ -253,12 +341,10 @@ async function verifyLoginOtp(data, request) {
 // REFRESH ACCESS TOKEN
 async function refreshToken(refreshToken, request) {
   if (!refreshToken) {
-    throw new ApiError(401, "Refresh token is required");
+    throw new ApiError(401, "Refresh token is required.");
   }
 
-  const tokens = await tokenService.rotateRefreshToken(refreshToken, request);
-
-  return tokens;
+  return tokenService.rotateRefreshToken(refreshToken, request);
 }
 
 // LOGOUT
@@ -272,11 +358,16 @@ async function logout(refreshToken) {
 
 // FORGOT PASSWORD
 async function forgotPassword({ email }) {
+  const normalizedEmail = email?.trim().toLowerCase();
+
+  if (!normalizedEmail) {
+    throw new ApiError(400, "Email is required.");
+  }
+
   const user = await User.findOne({
-    email: email.toLowerCase().trim(),
+    email: normalizedEmail,
   });
 
-  // Use a generic response to reduce account enumeration.
   if (!user || !user.isActive) {
     return {
       message: "If the account exists, a reset code will be sent",
@@ -292,12 +383,25 @@ async function forgotPassword({ email }) {
 
 // RESET PASSWORD
 async function resetPassword({ email, otp, newPassword }) {
+  const normalizedEmail = email?.trim().toLowerCase();
+
+  if (!normalizedEmail || !otp || !newPassword) {
+    throw new ApiError(
+      400,
+      "Email, verification code, and new password are required.",
+    );
+  }
+
+  if (newPassword.length < 8) {
+    throw new ApiError(400, "New password must contain at least 8 characters.");
+  }
+
   const user = await User.findOne({
-    email: email.toLowerCase().trim(),
+    email: normalizedEmail,
   });
 
   if (!user || !user.isActive) {
-    throw new ApiError(400, "Invalid or expired reset code");
+    throw new ApiError(400, "Invalid or expired reset code.");
   }
 
   await otpService.verify({
