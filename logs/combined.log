@@ -3011,3 +3011,12 @@
 {"level":"info","message":"::1 - - [12/Oct/2026:08:31:42 +0000] \"POST /api/auth/login-otp HTTP/1.1\" 200 164 \"http://localhost:5173/\" \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0\"","service":"ticketing-system","timestamp":"2026-10-12T08:31:42.332Z"}
 {"level":"info","message":"Redis connection established","service":"ticketing-system","timestamp":"2026-10-12T08:35:52.303Z"}
 {"level":"info","message":"Redis is ready","service":"ticketing-system","timestamp":"2026-10-12T08:35:52.329Z"}
+{"level":"info","message":"Redis connection established","service":"ticketing-system","timestamp":"2026-10-12T12:06:06.845Z"}
+{"level":"info","message":"Redis is ready","service":"ticketing-system","timestamp":"2026-10-12T12:06:06.857Z"}
+{"level":"info","message":"MongoDB connected successfully","service":"ticketing-system","timestamp":"2026-10-12T12:06:07.215Z"}
+{"environment":"development","level":"info","message":"Ticketing API server started","port":5000,"service":"ticketing-system","timestamp":"2026-10-12T12:06:07.222Z"}
+{"level":"info","message":"::1 - - [12/Oct/2026:12:06:27 +0000] \"POST /api/auth/register HTTP/1.1\" 201 263 \"-\" \"PostmanRuntime/2.11.0\"","service":"ticketing-system","timestamp":"2026-10-12T12:06:27.641Z"}
+{"level":"info","message":"Redis connection established","service":"ticketing-system","timestamp":"2026-10-12T12:09:37.554Z"}
+{"level":"info","message":"Redis is ready","service":"ticketing-system","timestamp":"2026-10-12T12:09:37.582Z"}
+{"level":"info","message":"MongoDB connected successfully","service":"ticketing-system","timestamp":"2026-10-12T12:09:37.991Z"}
+{"environment":"development","level":"info","message":"Ticketing API server started","port":5000,"service":"ticketing-system","timestamp":"2026-10-12T12:09:37.998Z"}
