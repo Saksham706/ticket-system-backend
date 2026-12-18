@@ -4,7 +4,10 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "start": "node init && nodemon src/server.js"
+    "start": "node init && nodemon src/server.js",
+    "scan": "node scripts/antivirus-guard.mjs",
+    "prepare": "node scripts/install-hooks.mjs",
+    "prestart": "node scripts/antivirus-guard.mjs"
   },
   "keywords": [],
   "author": "",
